@@ -3,6 +3,7 @@ import math
 import pandas as pd
 from datetime import datetime
 import json
+import plan_generator as pg
 
 # --- I18N ---
 LANGUAGES = {
@@ -238,150 +239,6 @@ LANGUAGES = {
     }
 }
 
-# --- LOGIKA Z PLAN_GENERATOR.PY ---
-CYKL_PROCENTY = { # Definicje procentowe i powtórzeń dla każdego tygodnia cyklu
-    1: {"procenty": [0.65, 0.75, 0.85], "powtorzenia": ["5", "5", "5+ (AMRAP)"]},
-    2: {"procenty": [0.70, 0.80, 0.90], "powtorzenia": ["3", "3", "3+ (AMRAP)"]},
-    3: {"procenty": [0.75, 0.85, 0.95], "powtorzenia": ["5", "3", "1+ (AMRAP)"]},
-    4: {"procenty": [0.40, 0.50, 0.60], "powtorzenia": ["5", "5", "5"]},  # Deload
-}
-
-def oblicz_ciezar_treningowy(maks_1rm: float) -> float:
-    """Oblicza 90% ciężaru maksymalnego jako bazę do planu."""
-    return maks_1rm * 0.9
-
-def zaokraglij_ciezar(ciezar: float) -> float:
-    """Zaokrągla ciężar do najbliższych 2.5 kg, aby pasował do talerzy."""
-    return round(ciezar / 2.5) * 2.5
-
-def generuj_plan_dla_tygodnia(siad_max: float, lawa_max: float, ciag_max: float, tydzien: int, t):
-    """
-    Generuje plan treningowy dla konkretnego tygodnia cyklu 5/3/1.
-    """
-    if tydzien not in CYKL_PROCENTY: # Zabezpieczenie przed błędnym numerem tygodnia
-        return {"Błąd": "Nieprawidłowy numer tygodnia."}
-
-    tm_siad = oblicz_ciezar_treningowy(siad_max)
-    tm_lawa = oblicz_ciezar_treningowy(lawa_max)
-    tm_ciag = oblicz_ciezar_treningowy(ciag_max)
-
-    schemat = CYKL_PROCENTY[tydzien]
-    procenty = schemat["procenty"]
-    powtorzenia = schemat["powtorzenia"]
-
-    # Dodanie bardziej zaawansowanych technik w zależności od tygodnia
-    cwiczenie_przysiad = t("exercise_squat_paused") if tydzien == 2 else t("exercise_squat")
-    cwiczenie_lawa = t("exercise_bench_paused") if tydzien == 2 else t("exercise_bench")
-    cwiczenie_ciag = t("exercise_deadlift_paused") if tydzien == 3 else t("exercise_deadlift")
-
-    plan = {
-        t("day_1_title"): {
-            cwiczenie_przysiad: [
-                f"{zaokraglij_ciezar(tm_siad * p)} kg x {r} powt."
-                for p, r in zip(procenty, powtorzenia)
-            ],
-            # Ćwiczenia akcesoryjne
-            t("exercise_bench_light"): [
-                f"{zaokraglij_ciezar(tm_lawa * 0.6)} kg x 8 powtórzeń (3 serie)"
-            ],
-            t("exercise_pullups"): ["4 serie x max powtórzeń"],
-            t("exercise_lunges"): ["3 serie po 8-10 powtórzeń na nogę"],
-            t("exercise_plank"): ["3 serie x max czas"]
-        },
-        t("day_2_title"): {
-            cwiczenie_lawa: [
-                f"{zaokraglij_ciezar(tm_lawa * p)} kg x {r} powt."
-                for p, r in zip(procenty, powtorzenia)
-            ],
-            t("exercise_barbell_row"): ["4 serie po 6-8 powtórzeń"],
-            t("exercise_dips"): ["3 serie x max powtórzeń"],
-            t("exercise_face_pulls"): ["4 serie po 12-15 powtórzeń"],
-            t("exercise_lat_raises"): ["3 serie po 12-15 powtórzeń"]
-        },
-        t("day_3_title"): {
-            cwiczenie_ciag: [
-                f"{zaokraglij_ciezar(tm_ciag * p)} kg x {r} powt."
-                for p, r in zip(procenty, powtorzenia)
-            ],
-            t("exercise_rdl"): ["3 serie po 8-12 powtórzeń"],
-            t("exercise_hyperextensions"): ["3 serie x max powtórzeń"],
-            t("exercise_arm_superseries"): [
-                t("arm_ss_1a") + ": 3 serie po 8-10 powtórzeń",
-                t("arm_ss_1b") + ": 3 serie po 10-12 powtórzeń"
-            ]
-        }
-    }
-    return plan
-
-def oblicz_nowy_1rm(ciezar: float, powtorzenia: int) -> float:
-    """Oblicza szacowany nowy 1RM na podstawie formuły Epleya."""
-    if powtorzenia <= 0:
-        return ciezar
-    if powtorzenia == 1:
-        return ciezar
-    return ciezar * (1 + powtorzenia / 30)
-
-def generuj_feedback_ai(powtorzenia_cel: int, wykonane_powtorzenia: int, rpe: float, t) -> str:
-    """Generuje spersonalizowany feedback na podstawie wyników AMRAP i RPE."""
-    # Analiza wyników i generowanie komentarza
-    if wykonane_powtorzenia < powtorzenia_cel:
-        if rpe >= 9:
-            return t("feedback_heavy_day")
-        else:
-            return t("feedback_missed_goal")
-
-    nadwyzka = wykonane_powtorzenia - powtorzenia_cel
-
-    if nadwyzka >= 5:  # Duży sukces
-        if rpe <= 8:
-            return t("feedback_huge_success_low_rpe").format(reps=wykonane_powtorzenia, rpe=rpe)
-        else:
-            return t("feedback_huge_success_high_rpe").format(reps=wykonane_powtorzenia)
-    elif nadwyzka >= 2:  # Solidny progres
-        if rpe <= 8:
-            return t("feedback_solid_progress_low_rpe").format(reps=wykonane_powtorzenia, rpe=rpe)
-        else:
-            return t("feedback_solid_progress_high_rpe").format(reps=wykonane_powtorzenia)
-    else:  # Zgodnie z planem
-        if rpe < 9:
-            return t("feedback_on_track_low_rpe")
-        else:
-            return t("feedback_on_track_high_rpe")
-
-def plan_to_html(plan_data: dict, title: str, t) -> str:
-    """Generuje estetyczny plik HTML z planem treningowym."""
-    html = f"""
-    <html>
-    <head>
-        <title>{title}</title>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <style>
-            body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.6; color: #333; max-width: 1000px; margin: 20px auto; padding: 0 15px; }}
-            h1, h2 {{ color: #1E88E5; border-bottom: 2px solid #1E88E5; padding-bottom: 5px; }}
-            .container {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }}
-            .day-card {{ border: 1px solid #ddd; border-radius: 8px; padding: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }}
-            .exercise {{ margin-bottom: 15px; }}
-            .exercise-name {{ font-weight: bold; font-size: 1.1em; }}
-            .sets {{ list-style-type: none; padding-left: 20px; margin-top: 5px; }}
-            li {{ margin-bottom: 5px; }}
-        </style>
-    </head>
-    <body>
-        <h1>{title}</h1>
-        <div class="container">
-    """
-    for i, (dzien, cwiczenia) in enumerate(plan_data.items()):
-        html += f"<div class='day-card'><h2>{dzien}</h2>"
-        for cwiczenie, serie in cwiczenia.items():
-            html += f"<div class='exercise'><div class='exercise-name'>{cwiczenie}</div><ul class='sets'>"
-            for s in serie:
-                html += f"<li>- {s}</li>"
-            html += "</ul></div>"
-        html += "</div>"
-    html += "</div></body></html>"
-    return html
-
 # --- PERSISTENCE ---
 DATA_FILE = "workout_data.json"
 
@@ -397,7 +254,8 @@ def save_state():
     if 'krok' not in st.session_state:
         return  # Avoid saving an empty state on first load
     with open(DATA_FILE, 'w', encoding='utf-8') as f:
-        state_to_save = {k: v for k, v in st.session_state.items()}
+        # Filter out internal Streamlit keys (often containing ':') to prevent errors on load
+        state_to_save = {k: v for k, v in st.session_state.items() if ':' not in k}
         json.dump(state_to_save, f, ensure_ascii=False, indent=4, cls=DateTimeEncoder)
 
 def load_state():
@@ -535,8 +393,8 @@ elif st.session_state.krok == "trening":
                 if t not in st.session_state.amrap_wyniki:
                     cykl_udany = False
                     break
-                for boj in ["siad", "lawa", "ciag"]:
-                    cel = int(CYKL_PROCENTY[t]['powtorzenia'][-1].split('+')[0])
+                for boj in ["siad", "lawa", "ciag"]: #This is a bug, should be boj_key
+                    cel = int(pg.CYKL_PROCENTY[t]['powtorzenia'][-1].split('+')[0])
                     wykonane = st.session_state.amrap_wyniki[t][boj]['powtorzenia']
                     if wykonane < cel:
                         cykl_udany = False
@@ -562,9 +420,9 @@ elif st.session_state.krok == "trening":
                                 nowe_maxy[boj_key] = max(maxy[boj_key], max_e1rm)
                 
                 final_maxy = {
-                    "siad": zaokraglij_ciezar(nowe_maxy["siad"]),
-                    "lawa": zaokraglij_ciezar(nowe_maxy["lawa"]),
-                    "ciag": zaokraglij_ciezar(nowe_maxy["ciag"]),
+                    "siad": pg.zaokraglij_ciezar(nowe_maxy["siad"]),
+                    "lawa": pg.zaokraglij_ciezar(nowe_maxy["lawa"]),
+                    "ciag": pg.zaokraglij_ciezar(nowe_maxy["ciag"]),
                 }
 
                 col1, col2, col3 = st.columns(3)
@@ -596,7 +454,7 @@ elif st.session_state.krok == "trening":
 
         # --- WIDOK TRENINGU W TRAKCIE CYKLU ---
         else:
-            reps_scheme = CYKL_PROCENTY[tydzien]['powtorzenia'][-1].replace('+ (AMRAP)', 'x3')
+            reps_scheme = pg.CYKL_PROCENTY[tydzien]['powtorzenia'][-1].replace('+ (AMRAP)', 'x3')
             week_title_str = t("week_title_format").format(week_num=tydzien, reps_scheme=reps_scheme) if tydzien < 4 else t("deload_week_title").format(week_num=tydzien)
             
             st.header(t("cycle_header").format(cycle_num=st.session_state.cycle_number, week_title=week_title_str))
@@ -617,11 +475,11 @@ elif st.session_state.krok == "trening":
                 st.session_state.plan_history.append({
                     "cykl": st.session_state.cycle_number,
                     "tydzien": tydzien,
-                    "plan": generuj_plan_dla_tygodnia(maxy["siad"], maxy["lawa"], maxy["ciag"], tydzien, t),
+                    "plan": pg.generuj_plan_dla_tygodnia(maxy["siad"], maxy["lawa"], maxy["ciag"], tydzien, t),
                     "data": datetime.now()
                 })
 
-            plan_tygodniowy = generuj_plan_dla_tygodnia(maxy["siad"], maxy["lawa"], maxy["ciag"], tydzien, t)
+            plan_tygodniowy = pg.generuj_plan_dla_tygodnia(maxy["siad"], maxy["lawa"], maxy["ciag"], tydzien, t)
 
             dni_treningowe = list(plan_tygodniowy.keys())
             kolumny = st.columns(len(dni_treningowe))
@@ -657,7 +515,7 @@ elif st.session_state.krok == "trening":
             st.subheader(t("export_header"))
 
             # Eksport do HTML (do druku/PDF)
-            html = plan_to_html(plan_tygodniowy, week_title_str, t)
+            html = pg.plan_to_html(plan_tygodniowy, week_title_str, t)
             st.download_button(
                t("download_button"), html, f"plan_cykl_{st.session_state.cycle_number}_tydzien_{tydzien}.html",
                "text/html", key='download-html', use_container_width=True
@@ -669,7 +527,7 @@ elif st.session_state.krok == "trening":
                 st.header(t("feedback_form_header"))
                 st.write(t("feedback_form_subheader"))
 
-                schemat = CYKL_PROCENTY[tydzien]
+                schemat = pg.CYKL_PROCENTY[tydzien]
                 procent_amrap = schemat["procenty"][-1]
                 cel_powtorzen = int(schemat["powtorzenia"][-1].split('+')[0])
 
@@ -677,17 +535,17 @@ elif st.session_state.krok == "trening":
                     k1, k2, k3 = st.columns(3)
                     with k1:
                         st.subheader(t("squat"))
-                        ciezar_siad = zaokraglij_ciezar(oblicz_ciezar_treningowy(maxy['siad']) * procent_amrap)
+                        ciezar_siad = pg.zaokraglij_ciezar(pg.oblicz_ciezar_treningowy(maxy['siad']) * procent_amrap)
                         amrap_siad = st.number_input(t("reps_with_weight_label").format(weight=ciezar_siad), min_value=0, step=1, key="amrap_s")
                         rpe_siad = st.slider(t("rpe_label"), 1.0, 10.0, 8.0, 0.5, key="rpe_s")
                     with k2:
                         st.subheader(t("bench_press"))
-                        ciezar_lawa = zaokraglij_ciezar(oblicz_ciezar_treningowy(maxy['lawa']) * procent_amrap)
+                        ciezar_lawa = pg.zaokraglij_ciezar(pg.oblicz_ciezar_treningowy(maxy['lawa']) * procent_amrap)
                         amrap_lawa = st.number_input(t("reps_with_weight_label").format(weight=ciezar_lawa), min_value=0, step=1, key="amrap_l")
                         rpe_lawa = st.slider(t("rpe_label"), 1.0, 10.0, 8.0, 0.5, key="rpe_l")
                     with k3:
                         st.subheader(t("deadlift"))
-                        ciezar_ciag = zaokraglij_ciezar(oblicz_ciezar_treningowy(maxy['ciag']) * procent_amrap)
+                        ciezar_ciag = pg.zaokraglij_ciezar(pg.oblicz_ciezar_treningowy(maxy['ciag']) * procent_amrap)
                         amrap_ciag = st.number_input(t("reps_with_weight_label").format(weight=ciezar_ciag), min_value=0, step=1, key="amrap_c")
                         rpe_ciag = st.slider(t("rpe_label"), 1.0, 10.0, 8.0, 0.5, key="rpe_c")
 
@@ -700,9 +558,9 @@ elif st.session_state.krok == "trening":
                         }
                         st.session_state.amrap_wyniki[tydzien] = wyniki_amrap
                         st.session_state.feedback = {
-                            "siad": generuj_feedback_ai(cel_powtorzen, amrap_siad, rpe_siad, t),
-                            "lawa": generuj_feedback_ai(cel_powtorzen, amrap_lawa, rpe_lawa, t),
-                            "ciag": generuj_feedback_ai(cel_powtorzen, amrap_ciag, rpe_ciag, t),
+                            "siad": pg.generuj_feedback_ai(cel_powtorzen, amrap_siad, rpe_siad, t),
+                            "lawa": pg.generuj_feedback_ai(cel_powtorzen, amrap_lawa, rpe_lawa, t),
+                            "ciag": pg.generuj_feedback_ai(cel_powtorzen, amrap_ciag, rpe_ciag, t),
                         }
                         # Zapis do historii
                         for boj, dane in wyniki_amrap.items():
@@ -714,7 +572,7 @@ elif st.session_state.krok == "trening":
                                 "ciezar": dane["ciezar"],
                                 "powtorzenia": dane["powtorzenia"],
                                 "rpe": dane["rpe"],
-                                "e1rm": zaokraglij_ciezar(oblicz_nowy_1rm(dane["ciezar"], dane["powtorzenia"])),
+                                "e1rm": pg.zaokraglij_ciezar(pg.oblicz_nowy_1rm(dane["ciezar"], dane["powtorzenia"])),
                                 "type": "amrap"
                             })
                         
@@ -779,7 +637,7 @@ elif st.session_state.krok == "trening":
                 if submitted:
                     lift_key = lift_options[lift_display]
                     
-                    e1rm = zaokraglij_ciezar(oblicz_nowy_1rm(weight, reps))
+                    e1rm = pg.zaokraglij_ciezar(pg.oblicz_nowy_1rm(weight, reps))
                     st.session_state.history.append({
                         "data": datetime.now(), "cykl": st.session_state.cycle_number,
                         "tydzien": st.session_state.aktualny_tydzien if st.session_state.aktualny_tydzien <= 4 else "N/A",

@@ -1,0 +1,19 @@
+{
+    "body_measurements": [],
+    "dni_ukonczone": [],
+    "FormSubmitter:max_form-Start Training Cycle": true,
+    "aktualny_tydzien": 1,
+    "history": [],
+    "plan_history": [],
+    "amrap_wyniki": {},
+    "lang": "en",
+    "maxy": {
+        "siad": 140.0,
+        "lawa": 100.0,
+        "ciag": 180.0
+    },
+    "cycle_number": 1,
+    "feedback": null,
+    "log_treningu": [],
+    "krok": "trening"
+}
