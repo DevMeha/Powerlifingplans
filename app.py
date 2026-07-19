@@ -254,7 +254,8 @@ def save_state():
     if 'krok' not in st.session_state:
         return  # Avoid saving an empty state on first load
     with open(DATA_FILE, 'w', encoding='utf-8') as f:
-        state_to_save = {k: v for k, v in st.session_state.items()}
+        # Filter out internal Streamlit keys (often containing ':') to prevent errors on load
+        state_to_save = {k: v for k, v in st.session_state.items() if ':' not in k}
         json.dump(state_to_save, f, ensure_ascii=False, indent=4, cls=DateTimeEncoder)
 
 def load_state():
